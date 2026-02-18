@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>서울 자치구 현재 날씨 (기상청 초단기실황)</title>
+
+  <!-- Tailwind (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <style>
+    .glass { backdrop-filter: blur(12px); background: rgba(255,255,255,.06); }
+    .ring-soft { box-shadow: 0 0 0 1px rgba(255,255,255,.12) inset; }
+    .shimmer {
+      background: linear-gradient(90deg, rgba(255,255,255,.06), rgba(255,255,255,.14), rgba(255,255,255,.06));
+      background-size: 200% 100%;
+      animation: shimmer 1.2s infinite;
+    }
+    @keyframes shimmer { 0% {background-position: 200% 0} 100% {background-position: -200% 0} }
+  </style>
+</head>
+
+<body class="min-h-screen bg-slate-950 text-slate-100">
+  <header class="max-w-6xl mx-auto px-4 pt-10 pb-6">
+    <div class="flex flex-col gap-2">
+      <div class="inline-flex items-center gap-2">
+        <span class="px-2 py-1 rounded-lg bg-indigo-600/20 text-indigo-200 text-xs ring-soft">VilageFcstInfoService_2.0</span>
+        <span class="px-2 py-1 rounded-lg bg-slate-800/50 text-slate-200 text-xs ring-soft">초단기실황(getUltraSrtNcst)</span>
+      </div>
+      <h1 class="text-2xl md:text-3xl font-bold tracking-tight">서울 자치구 현재 날씨</h1>
+      <p class="text-slate-300">
+        사용자가 <span class="font-semibold text-slate-200">자치구</span>를 선택하면 구청 기준으로 좌표를 잡아
+        <span class="font-semibold text-slate-200">KMA 격자(nx, ny)</span>로 변환 후 현재 관측값을 표시합니다.
+      </p>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 pb-16">
+    <section class="glass border border-white/10 rounded-2xl p-5 md:p-6 shadow-lg">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Left: Controls -->
+        <div class="lg:col-span-5">
+          <div class="flex flex-col gap-3">
+            <label class="text-sm text-slate-300">자치구 선택</label>
+            <div class="flex gap-3">
+              <select id="selGu"
+                      class="w-full px-4 py-3 rounded-xl bg-slate-900/60 border border-white/10 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              </select>
+              <button id="btnFetch"
+                      class="shrink-0 px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 transition font-semibold shadow">
+                조회
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
+              <button id="btnAuto"
+                      class="px-4 py-3 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 active:bg-slate-900/80 transition font-semibold border border-white/10">
+                자동 새로고침: OFF
+              </button>
+              <button id="btnClearCache"
+                      class="px-4 py-3 rounded-xl bg-slate-800/30 hover:bg-slate-700/40 active:bg-slate-900/70 transition font-semibold border border-white/10">
+                좌표 캐시 초기화
+              </button>
+            </div>
+
+            <div class="mt-4 border border-white/10 rounded-2xl p-4 bg-white/5">
+              <div class="text-sm text-slate-300">현재 선택 정보</div>
+              <div class="mt-2 space-y-1 text-sm">
+                <div>자치구: <span id="metaGu" class="text-slate-100 font-semibold">-</span></div>
+                <div>구청 좌표(위·경도): <span id="metaLatLon" class="text-slate-200">-</span></div>
+                <div>KMA 격자(nx, ny): <span id="metaGrid" class="text-slate-200">-</span></div>
+                <div>기준시각(base_date/base_time): <span id="metaBase" class="text-slate-200">-</span></div>
+              </div>
+
+              <div class="mt-3 flex flex-wrap gap-2">
+                <a id="linkMap" href="#" target="_blank"
+                   class="hidden px-3 py-2 rounded-xl bg-slate-900/50 border border-white/10 hover:bg-slate-900/80 text-sm">
+                  지도에서 보기
+                </a>
+                <button id="btnAdvanced"
+                        class="px-3 py-2 rounded-xl bg-slate-900/50 border border-white/10 hover:bg-slate-900/80 text-sm">
+                  고급설정(격자 직접입력)
+                </button>
+              </div>
+
+              <div id="advancedPanel" class="hidden mt-3 border-t border-white/10 pt-3">
+                <div class="text-xs text-slate-400 mb-2">
+                  지오코딩/변환이 막히는 환경(CORS 등)에서는 아래 nx/ny를 직접 넣어 조회하실 수 있습니다.
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <input id="inpNx" type="number" min="1" max="149" placeholder="nx"
+                         class="px-3 py-2 rounded-xl bg-slate-900/60 border border-white/10 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <input id="inpNy" type="number" min="1" max="253" placeholder="ny"
+                         class="px-3 py-2 rounded-xl bg-slate-900/60 border border-white/10 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div class="mt-2 text-xs text-slate-400">
+                  예: 구로구는 nx=58, ny=125 (사용자 제공)
+                </div>
+              </div>
+            </div>
+
+            <details class="mt-2">
+              <summary class="cursor-pointer text-slate-300 hover:text-slate-200">호출 URL 보기</summary>
+              <pre id="debugUrl" class="mt-3 p-4 rounded-xl bg-black/40 border border-white/10 overflow-auto text-xs text-slate-200"></pre>
+            </details>
+          </div>
+        </div>
+
+        <!-- Right: Weather cards -->
+        <div class="lg:col-span-7">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="border border-white/10 rounded-2xl p-4 bg-white/5">
+              <div class="text-sm text-slate-300">기온</div>
+              <div id="vTemp" class="mt-2 text-3xl font-bold">-</div>
+              <div class="mt-1 text-xs text-slate-400">T1H (℃)</div>
+            </div>
+
+            <div class="border border-white/10 rounded-2xl p-4 bg-white/5">
+              <div class="text-sm text-slate-300">습도</div>
+              <div id="vHum" class="mt-2 text-3xl font-bold">-</div>
+              <div class="mt-1 text-xs text-slate-400">REH (%)</div>
+            </div>
+
+            <div class="border border-white/10 rounded-2xl p-4 bg-white/5">
+              <div class="text-sm text-slate-300">풍속 / 풍향</div>
+              <div id="vWind" class="mt-2 text-2xl font-bold">-</div>
+              <div class="mt-1 text-xs text-slate-400">WSD (m/s), VEC (deg)</div>
+            </div>
+
+            <div class="border border-white/10 rounded-2xl p-4 bg-white/5">
+              <div class="text-sm text-slate-300">강수형태</div>
+              <div id="vPty" class="mt-2 text-2xl font-bold">-</div>
+              <div class="mt-1 text-xs text-slate-400">PTY</div>
+            </div>
+
+            <div class="border border-white/10 rounded-2xl p-4 bg-white/5">
+              <div class="text-sm text-slate-300">1시간 강수량</div>
+              <div id="vRn1" class="mt-2 text-2xl font-bold">-</div>
+              <div class="mt-1 text-xs text-slate-400">RN1 (mm)</div>
+            </div>
+
+            <div class="border border-white/10 rounded-2xl p-4 bg-white/5">
+              <div class="text-sm text-slate-300">상태</div>
+              <div id="vStatus" class="mt-2 text-base font-semibold text-slate-200">대기 중</div>
+              <div class="mt-1 text-xs text-slate-400" id="vUpdated">-</div>
+            </div>
+          </div>
+
+          <div class="mt-4 border border-white/10 rounded-2xl p-4 bg-white/5">
+            <div class="text-sm text-slate-300">세부 항목(원문)</div>
+            <div id="rawGrid" class="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 text-sm"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="max-w-6xl mx-auto px-2 mt-6 text-xs text-slate-400">
+      * 지오코딩(OpenStreetMap Nominatim) → 격자변환 → 기상청 초단기실황 순으로 조회합니다. 지오코딩/공공API는 브라우저 CORS 정책에 따라 차단될 수 있어 “확인 필요”입니다.
+    </footer>
+  </main>
+
+<script>
+(() => {
+  // =========================
+  // 사용자 제공 값
+  // =========================
+  const ENDPOINT = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0";
+  const SERVICE_KEY = "6e37f4cafb41f2ef90bcbbb34ca47427b92b23801c4d9a9f3080b0ae3b1020d2";
+
+  // =========================
+  // 서울 25개 자치구
+  // =========================
+  const SEOUL_GU = [
+    "강남구","강동구","강북구","강서구","관악구","광진구","구로구","금천구","노원구","도봉구",
+    "동대문구","동작구","마포구","서대문구","서초구","성동구","성북구","송파구","양천구","영등포구",
+    "용산구","은평구","종로구","중구","중랑구"
+  ];
+
+  // =========================
+  // UI helpers
+  // =========================
+  const $ = (id) => document.getElementById(id);
+
+  const selGu = $("selGu");
+  const btnFetch = $("btnFetch");
+  const btnAuto  = $("btnAuto");
+  const btnClearCache = $("btnClearCache");
+  const btnAdvanced = $("btnAdvanced");
+  const advancedPanel = $("advancedPanel");
+  const inpNx = $("inpNx");
+  const inpNy = $("inpNy");
+
+  const metaGu = $("metaGu");
+  const metaLatLon = $("metaLatLon");
+  const metaGrid = $("metaGrid");
+  const metaBase = $("metaBase");
+  const linkMap = $("linkMap");
+  const debugUrl = $("debugUrl");
+
+  const vTemp = $("vTemp");
+  const vHum  = $("vHum");
+  const vWind = $("vWind");
+  const vPty  = $("vPty");
+  const vRn1  = $("vRn1");
+  const vStatus = $("vStatus");
+  const vUpdated = $("vUpdated");
+  const rawGrid = $("rawGrid");
+
+  let autoOn = false;
+  let autoTimer = null;
+
+  // =========================
+  // KST now
+  // =========================
+  function nowKSTParts(date = new Date()) {
+    const parts = new Intl.DateTimeFormat("ko-KR", {
+      timeZone: "Asia/Seoul",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hour12: false
+    }).formatToParts(date);
+
+    const map = {};
+    for (const p of parts) if (p.type !== "literal") map[p.type] = p.value;
+
+    return {
+      year: +map.year, month: +map.month, day: +map.day,
+      hour: +map.hour, minute: +map.minute, second: +map.second
+    };
+  }
+
+  // 초단기실황(getUltraSrtNcst) base_time: 정시(HH00)
+  // 실데이터 반영이 조금 늦을 수 있어 보수적으로 40분 이전이면 직전 정시를 조회합니다(지연 기준은 환경에 따라 차이 → 확인 필요).
+  function computeBaseDateTime() {
+    const t = nowKSTParts();
+    let y=t.year, m=t.month, d=t.day;
+    let hh=t.hour;
+
+    if (t.minute < 40) hh -= 1;
+
+    if (hh < 0) {
+      // 전날로 이동
+      const dt = new Date(Date.UTC(t.year, t.month - 1, t.day, 0, 0, 0));
+      dt.setUTCDate(dt.getUTCDate() - 1);
+      const p = nowKSTParts(dt);
+      y=p.year; m=p.month; d=p.day;
+      hh = 23;
+    }
+
+    const base_date = `${y}${String(m).padStart(2,"0")}${String(d).padStart(2,"0")}`;
+    const base_time = `${String(hh).padStart(2,"0")}00`;
+    return { base_date, base_time };
+  }
+
+  // =========================
+  // Nominatim geocoding (구청 기준)
+  // =========================
+  const CACHE_KEY = "seoul_gu_latlon_cache_v1";
+
+  function loadCache() {
+    try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "{}"); }
+    catch { return {}; }
+  }
+  function saveCache(obj) {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(obj));
+  }
+
+  async function geocodeGuOffice(guName) {
+    const cache = loadCache();
+    if (cache[guName]) return cache[guName];
+
+    // "서울특별시 {구}청"으로 지오코딩
+    const q = `서울특별시 ${guName}청`;
+    const url = new URL("https://nominatim.openstreetmap.org/search");
+    url.searchParams.set("q", q);
+    url.searchParams.set("format", "json");
+    url.searchParams.set("limit", "1");
+
+    // Nominatim은 User-Agent/Referer 정책이 있을 수 있어(브라우저 환경은 자동) 실패 시 안내합니다.
+    const res = await fetch(url.toString(), { headers: { "Accept": "application/json" } });
+    if (!res.ok) throw new Error(`지오코딩 실패 (HTTP ${res.status})`);
+
+    const arr = await res.json();
+    if (!Array.isArray(arr) || arr.length === 0) {
+      throw new Error(`지오코딩 결과 없음: ${guName} (확인 필요)`);
+    }
+
+    const lat = Number(arr[0].lat);
+    const lon = Number(arr[0].lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      throw new Error(`지오코딩 좌표 파싱 실패: ${guName} (확인 필요)`);
+    }
+
+    cache[guName] = { lat, lon };
+    saveCache(cache);
+    return { lat, lon };
+  }
+
+  // =========================
+  // Lat/Lon -> DFS grid (nx, ny)
+  // (기상청 DFS 격자 변환에 널리 사용되는 LCC 파라미터)
+  // =========================
+  function latLonToGrid(lat, lon) {
+    // DFS(Lambert Conformal Conic) commonly used constants:
+    const RE = 6371.00877; // Earth radius (km)
+    const GRID = 5.0;      // Grid spacing (km)
+    const SLAT1 = 30.0;    // Projection latitude 1 (deg)
+    const SLAT2 = 60.0;    // Projection latitude 2 (deg)
+    const OLON = 126.0;    // Reference longitude (deg)
+    const OLAT = 38.0;     // Reference latitude (deg)
+    const XO = 43;         // Reference x (GRID)
+    const YO = 136;        // Reference y (GRID)
+
+    const DEGRAD = Math.PI / 180.0;
+
+    const re = RE / GRID;
+    const slat1 = SLAT1 * DEGRAD;
+    const slat2 = SLAT2 * DEGRAD;
+    const olon = OLON * DEGRAD;
+    const olat = OLAT * DEGRAD;
+
+    let sn = Math.tan(Math.PI * 0.25 + slat2 * 0.5) / Math.tan(Math.PI * 0.25 + slat1 * 0.5);
+    sn = Math.log(Math.cos(slat1) / Math.cos(slat2)) / Math.log(sn);
+
+    let sf = Math.tan(Math.PI * 0.25 + slat1 * 0.5);
+    sf = (Math.pow(sf, sn) * Math.cos(slat1)) / sn;
+
+    let ro = Math.tan(Math.PI * 0.25 + olat * 0.5);
+    ro = (re * sf) / Math.pow(ro, sn);
+
+    let ra = Math.tan(Math.PI * 0.25 + (lat * DEGRAD) * 0.5);
+    ra = (re * sf) / Math.pow(ra, sn);
+
+    let theta = (lon * DEGRAD) - olon;
+    if (theta > Math.PI) theta -= 2.0 * Math.PI;
+    if (theta < -Math.PI) theta += 2.0 * Math.PI;
+    theta *= sn;
+
+    const x = Math.floor(ra * Math.sin(theta) + XO + 0.5);
+    const y = Math.floor(ro - ra * Math.cos(theta) + YO + 0.5);
+
+    return { nx: x, ny: y };
+  }
+
+  // =========================
+  // Weather API
+  // =========================
+  function buildWeatherUrl({ base_date, base_time, nx, ny }) {
+    const url = new URL(`${ENDPOINT}/getUltraSrtNcst`);
+    url.searchParams.set("serviceKey", SERVICE_KEY);
+    url.searchParams.set("pageNo", "1");
+    url.searchParams.set("numOfRows", "100");
+    url.searchParams.set("dataType", "JSON");
+    url.searchParams.set("base_date", base_date);
+    url.searchParams.set("base_time", base_time);
+    url.searchParams.set("nx", String(nx));
+    url.searchParams.set("ny", String(ny));
+    return url.toString();
+  }
+
+  function ptyLabel(code) {
+    // PTY 코드 표기는 자료/버전별 명칭 차이가 있을 수 있어, 알 수 없는 코드는 그대로 표시합니다(확인 필요).
+    const map = {
+      "0": "없음",
+      "1": "비",
+      "2": "비/눈",
+      "3": "눈",
+      "5": "빗방울",
+      "6": "빗방울·눈날림",
+      "7": "눈날림"
+    };
+    return map[String(code)] ?? `코드(${code})`;
+  }
+
+  function degToCompass(deg) {
+    const d = Number(deg);
+    if (!Number.isFinite(d)) return "-";
+    const dirs = ["북","북북동","북동","동북동","동","동남동","남동","남남동","남","남남서","남서","서남서","서","서북서","북서","북북서"];
+    const idx = Math.round(d / 22.5) % 16;
+    return `${dirs[idx]} (${d}°)`;
+  }
+
+  function setLoading(on) {
+    const ids = ["vTemp","vHum","vWind","vPty","vRn1"];
+    ids.forEach(id => {
+      const el = $(id);
+      if (!el) return;
+      el.classList.toggle("shimmer", on);
+      el.classList.toggle("rounded-lg", on);
+    });
+  }
+
+  function clearRaw() {
+    rawGrid.innerHTML = "";
+  }
+  function renderRaw(items) {
+    clearRaw();
+    const frag = document.createDocumentFragment();
+    items.forEach(it => {
+      const div = document.createElement("div");
+      div.className = "px-3 py-2 rounded-xl bg-slate-900/40 border border-white/10";
+      div.innerHTML = `<div class="text-xs text-slate-400">${it.category}</div>
+                       <div class="font-semibold">${it.obsrValue}</div>`;
+      frag.appendChild(div);
+    });
+    rawGrid.appendChild(frag);
+  }
+
+  async function fetchWeatherForGu() {
+    const guName = selGu.value;
+    metaGu.textContent = guName;
+
+    try {
+      setLoading(true);
+      vStatus.textContent = "조회 중…";
+      vUpdated.textContent = "-";
+      clearRaw();
+
+      const bt = computeBaseDateTime();
+      metaBase.textContent = `${bt.base_date} / ${bt.base_time}`;
+
+      // 1) 고급설정(nx/ny 직접 입력이 있으면 우선 사용
+      let nx = Number(inpNx.value);
+      let ny = Number(inpNy.value);
+
+      let lat = null, lon = null;
+
+      if (Number.isFinite(nx) && nx > 0 && Number.isFinite(ny) && ny > 0) {
+        // direct
+        metaLatLon.textContent = "직접 입력 모드";
+        metaGrid.textContent = `${nx}, ${ny}`;
+        linkMap.classList.add("hidden");
+      } else {
+        // 2) 지오코딩으로 구청 좌표 확보
+        const ll = await geocodeGuOffice(guName);
+        lat = ll.lat; lon = ll.lon;
+
+        metaLatLon.textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+
+        // 지도 링크
+        linkMap.href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lon)}#map=13/${encodeURIComponent(lat)}/${encodeURIComponent(lon)}`;
+        linkMap.classList.remove("hidden");
+
+        // 3) 좌표 -> 격자 변환
+        const grid = latLonToGrid(lat, lon);
+        nx = grid.nx; ny = grid.ny;
+        metaGrid.textContent = `${nx}, ${ny}`;
+      }
+
+      // 4) 기상청 초단기실황 조회
+      const url = buildWeatherUrl({ ...bt, nx, ny });
+      debugUrl.textContent = url;
+
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`날씨 API HTTP ${res.status}`);
+
+      const data = await res.json();
+      const header = data?.response?.header;
+      if (!header || header.resultCode !== "00") {
+        const msg = header?.resultMsg ?? "알 수 없는 오류";
+        throw new Error(`날씨 API 오류: ${msg} (code=${header?.resultCode ?? "?"})`);
+      }
+
+      const items = data?.response?.body?.items?.item;
+      if (!Array.isArray(items) || items.length === 0) {
+        throw new Error("날씨 데이터가 비어 있습니다. (base_time/base_date 또는 nx/ny 확인 필요)");
+      }
+
+      renderRaw(items);
+
+      // category -> value
+      const map = {};
+      for (const it of items) map[it.category] = it.obsrValue;
+
+      const t1h = map.T1H;   // 기온
+      const reh = map.REH;   // 습도
+      const wsd = map.WSD;   // 풍속
+      const vec = map.VEC;   // 풍향
+      const rn1 = map.RN1;   // 1시간 강수량
+      const pty = map.PTY;   // 강수형태
+
+      vTemp.textContent = (t1h != null) ? `${t1h}°C` : "-";
+      vHum.textContent  = (reh != null) ? `${reh}%` : "-";
+      vWind.textContent = (wsd != null || vec != null)
+        ? `${wsd ?? "-"} m/s · ${degToCompass(vec)}`
+        : "-";
+      vRn1.textContent  = (rn1 != null) ? `${rn1} mm` : "-";
+      vPty.textContent  = (pty != null) ? ptyLabel(pty) : "-";
+
+      const kst = nowKSTParts();
+      vUpdated.textContent =
+        `화면 갱신: ${kst.year}-${String(kst.month).padStart(2,"0")}-${String(kst.day).padStart(2,"0")} ` +
+        `${String(kst.hour).padStart(2,"0")}:${String(kst.minute).padStart(2,"0")}:${String(kst.second).padStart(2,"0")} (KST)`;
+
+      vStatus.textContent = "정상 조회 완료";
+    } catch (err) {
+      console.error(err);
+      vStatus.textContent = "오류";
+      Swal.fire({
+        icon: "error",
+        title: "조회 실패",
+        html: `<div style="text-align:left;line-height:1.6">
+                <div><b>원인</b>: ${String(err.message ?? err)}</div>
+                <div style="margin-top:8px;color:#9CA3AF;">
+                  • 브라우저에서 공공 API가 CORS로 차단되면 프록시가 필요합니다(확인 필요)<br/>
+                  • base_time/base_date가 최신 발표시각이 아닐 수 있습니다(확인 필요)<br/>
+                  • 지오코딩이 실패하면 ‘고급설정(nx/ny 직접입력)’으로 우회 가능합니다
+                </div>
+              </div>`
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // =========================
+  // Init & events
+  // =========================
+  function initGuSelect() {
+    selGu.innerHTML = SEOUL_GU.map(g => `<option value="${g}">${g}</option>`).join("");
+    selGu.value = "구로구"; // 초기값
+    metaGu.textContent = selGu.value;
+
+    const bt = computeBaseDateTime();
+    metaBase.textContent = `${bt.base_date} / ${bt.base_time}`;
+    metaLatLon.textContent = "-";
+    metaGrid.textContent = "-";
+  }
+
+  btnFetch.addEventListener("click", fetchWeatherForGu);
+  selGu.addEventListener("change", () => {
+    metaGu.textContent = selGu.value;
+    // 구 변경 시, 직접입력은 유지(원하시면 여기서 비우도록 수정 가능)
+  });
+
+  btnAuto.addEventListener("click", async () => {
+    autoOn = !autoOn;
+    btnAuto.textContent = `자동 새로고침: ${autoOn ? "ON" : "OFF"}`;
+    if (autoOn) {
+      await fetchWeatherForGu();
+      autoTimer = setInterval(fetchWeatherForGu, 5 * 60 * 1000); // 5분
+    } else {
+      if (autoTimer) clearInterval(autoTimer);
+      autoTimer = null;
+    }
+  });
+
+  btnClearCache.addEventListener("click", async () => {
+    localStorage.removeItem(CACHE_KEY);
+    Swal.fire({ icon: "success", title: "완료", text: "자치구 좌표 캐시를 초기화했습니다." });
+  });
+
+  btnAdvanced.addEventListener("click", () => {
+    advancedPanel.classList.toggle("hidden");
+  });
+
+  initGuSelect();
+})();
+</script>
+</body>
+</html>
